@@ -37,7 +37,7 @@ from cover import make_banner
 
 KYIV = ZoneInfo("Europe/Kyiv")
 DAYS_BACK = 7
-TOP_N = 10
+TOP_N = 7
 TG_LIMIT = 4096
 
 # Джерело: (назва, URL RSS, вага джерела)
@@ -285,7 +285,7 @@ def build_messages(news: list[dict]) -> list[str]:
         block = f"<b>{i}. <a href=\"{link}\">{title}</a></b>\n"
         if n.get("summary_out"):
             block += f"{html.escape(n['summary_out'])}\n"
-        block += f"<i>Джерело: {html.escape(n['source'])}</i>"
+        block += f"<blockquote>Джерело: {html.escape(n['source'])}</blockquote>"
         blocks.append(block)
 
     # Ділимо на кілька повідомлень, якщо перевищено ліміт Telegram
