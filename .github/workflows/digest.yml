@@ -6,6 +6,9 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
+permissions:
+  contents: write   # щоб бот міг зберегти свіжу плашку в папку banners/
+
 defaults:
   run:
     working-directory: seo-digest-bot
