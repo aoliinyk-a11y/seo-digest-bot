@@ -271,9 +271,6 @@ def pick_fallback(items: list[dict]) -> list[dict]:
 
 # ---------- форматування і відправка ----------
 
-SLOGAN = "Керуємо цифрами. Відсікаємо зайве."
-
-
 def date_range() -> str:
     today = datetime.now(KYIV)
     start = today - timedelta(days=DAYS_BACK)
@@ -290,7 +287,6 @@ def build_messages(news: list[dict]) -> list[str]:
             block += f"{html.escape(n['summary_out'])}\n"
         block += f"<i>Джерело: {html.escape(n['source'])}</i>"
         blocks.append(block)
-    blocks.append(f"<b>{SLOGAN}</b>")
 
     # Ділимо на кілька повідомлень, якщо перевищено ліміт Telegram
     messages, current = [], ""

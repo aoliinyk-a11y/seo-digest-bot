@@ -53,14 +53,20 @@ def make_cover(date_range: str, count: int) -> bytes:
 
 
 def make_banner(date_range: str, count: int) -> bytes:
-    """Плашка над новинами: без логотипа і слогана, лише заголовок і дати."""
+    """Плашка над новинами: заголовок і дати зліва, лого Runner SEO справа."""
     bw, bh, pad = 1280, 360, 72
     img = Image.new("RGB", (bw, bh), GREEN)
     d = ImageDraw.Draw(img)
-    d.text((pad, 62), "Щотижневий дайджест", font=_font("Medium", 36), fill=LEMON)
-    d.text((pad, 108), "SEO-новини тижня", font=_font("ExtraBold", 110), fill=LIGHT)
-    d.text((pad, 250), f"{date_range}  ·  топ-{count}",
-           font=_font("Regular", 42), fill=LIGHT)
+    d.text((pad, 72), "Щотижневий дайджест", font=_font("Medium", 34), fill=LEMON)
+    d.text((pad, 120), "SEO-новини тижня", font=_font("ExtraBold", 80), fill=LIGHT)
+    d.text((pad, 238), f"{date_range}  ·  топ-{count}",
+           font=_font("Regular", 40), fill=LIGHT)
+
+    logo_path = ROOT / "logos" / "runner-seo.png"
+    if logo_path.exists():
+        size = 260
+        logo = Image.open(logo_path).convert("RGBA").resize((size, size), Image.LANCZOS)
+        img.paste(logo, (bw - pad - size + 32, (bh - size) // 2), logo)
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
