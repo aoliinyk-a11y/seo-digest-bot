@@ -170,28 +170,102 @@ def pick_with_claude(items: list[dict]) -> list[dict] | None:
     return picked or None
 
 
-def translate_uk(text: str) -> str:
-    """Безкоштовний переклад через Google Translate (без ключа).
-    Якщо переклад не вдався — повертає оригінал."""
-    if not text or os.getenv("NO_TRANSLATE") == "1":
-        return text
-    try:
-        from deep_translator import GoogleTranslator
-        result = GoogleTranslator(source="auto", target="uk").translate(text)
-        time.sleep(0.5)  # невелика пауза, щоб не впертися в ліміти
-        return result or text
-    except Exception as exc:
-        print(f"[warn] переклад: {exc}", file=sys.stderr)
-        return text
+def _chunks(texts: list[str], limit: int = 4000) -> list[list[str]]:
+    chunks, cur, size = [], [], 0
+    for t in texts:
+        if cur and size + len(t) + 1 > limit:
+            chunks.append(cur)
+            cur, size = [], 0
+        cur.append(t)
+        size += len(t) + 1
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _google_gtx(chunk: list[str]) -> list[str] | None:
+    """Публічний ендпоінт Google Translate (той, що в браузерних розширеннях)."""
+    r = requests.post(
+        "https://translate.googleapis.com/translate_a/single",
+        params={"client": "gtx", "sl": "auto", "tl": "uk", "dt": "t"},
+        data={"q": "\n".join(chunk)},
+        headers={"User-Agent": UA}, timeout=30,
+    )
+    r.raise_for_status()
+    text = "".join(seg[0] for seg in r.json()[0] if seg and seg[0])
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    return lines if len(lines) == len(chunk) else None
+
+
+def _google_lib(chunk: list[str]) -> list[str] | None:
+    from deep_translator import GoogleTranslator
+    res = GoogleTranslator(source="auto", target="uk").translate("\n".join(chunk)) or ""
+    lines = [l.strip() for l in res.split("\n") if l.strip()]
+    return lines if len(lines) == len(chunk) else None
+
+
+def _mymemory(chunk: list[str]) -> list[str] | None:
+    """MyMemory: безкоштовно, без ключа; по одному рядку (до 500 символів)."""
+    out = []
+    for t in chunk:
+        r = requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": t[:480], "langpair": "en|uk"},
+            headers={"User-Agent": UA}, timeout=30,
+        )
+        r.raise_for_status()
+        data = r.json()
+        tr = (data.get("responseData") or {}).get("translatedText") or ""
+        if data.get("responseStatus") != 200 or not tr or "MYMEMORY WARNING" in tr:
+            return None
+        out.append(html.unescape(tr).strip())
+        time.sleep(0.7)
+    return out
+
+
+def translate_many(texts: list[str]) -> list[str]:
+    """Перекладає українською, пробуючи кілька безкоштовних сервісів по черзі.
+    Якщо всі відмовили — залишає оригінал (публікація не зривається)."""
+    if os.getenv("NO_TRANSLATE") == "1":
+        return texts
+    clean = [re.sub(r"\s+", " ", t).strip() for t in texts]
+    backends = [("Google", _google_gtx), ("Google (lib)", _google_lib),
+                ("MyMemory", _mymemory)]
+    out: list[str] = []
+    for chunk in _chunks(clean):
+        result = None
+        for name, fn in backends:
+            for attempt in range(3):
+                try:
+                    result = fn(chunk)
+                    if result:
+                        print(f"[info] переклад: {name} — ок", file=sys.stderr)
+                    break
+                except Exception as exc:
+                    print(f"[warn] переклад {name} (спроба {attempt + 1}): {exc}",
+                          file=sys.stderr)
+                    time.sleep(3 * (attempt + 1))
+            if result:
+                break
+        if not result:
+            print("[warn] переклад не вдався — залишаю оригінал", file=sys.stderr)
+        out.extend(result or chunk)
+        time.sleep(1.5)
+    return out
 
 
 def pick_fallback(items: list[dict]) -> list[dict]:
     top = sorted(items, key=heuristic_score, reverse=True)[:TOP_N]
+    texts, has_sum = [], []
     for c in top:
         s = c["summary"]
         s = (s[:220].rsplit(" ", 1)[0] + "…") if len(s) > 220 else s
-        c["title_out"] = translate_uk(c["title"])
-        c["summary_out"] = translate_uk(s)
+        has_sum.append(bool(s))
+        texts += [c["title"], s or "-"]
+    tr = translate_many(texts)
+    for i, c in enumerate(top):
+        c["title_out"] = tr[2 * i]
+        c["summary_out"] = tr[2 * i + 1] if has_sum[i] else ""
     return top
 
 
