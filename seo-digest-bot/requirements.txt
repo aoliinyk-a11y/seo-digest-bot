@@ -1,0 +1,5 @@
+feedparser>=6.0
+requests>=2.31
+anthropic>=0.40
+deep-translator>=1.11
+pillow>=10.0
