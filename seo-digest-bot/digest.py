@@ -285,7 +285,7 @@ def build_messages(news: list[dict]) -> list[str]:
         block = f"<b>{i}. <a href=\"{link}\">{title}</a></b>\n"
         if n.get("summary_out"):
             block += f"{html.escape(n['summary_out'])}\n"
-        block += f"<code>Джерело: {html.escape(n['source'])}</code>"
+        block += f"<blockquote>Джерело: {html.escape(n['source'])}</blockquote>"
         blocks.append(block)
 
     # Ділимо на кілька повідомлень, якщо перевищено ліміт Telegram
