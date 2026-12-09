@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 import feedparser
 import requests
 
-from cover import make_cover
+from cover import make_banner
 
 KYIV = ZoneInfo("Europe/Kyiv")
 DAYS_BACK = 7
@@ -280,14 +280,6 @@ def date_range() -> str:
     return f"{start:%d.%m} – {today:%d.%m.%Y}"
 
 
-def build_caption(count: int) -> str:
-    return (
-        f"<b>SEO-новини тижня</b>\n"
-        f"{date_range()} · топ-{count}\n\n"
-        f"Головне з пошуку за тиждень — коротко і по суті."
-    )
-
-
 def build_messages(news: list[dict]) -> list[str]:
     blocks = []
     for i, n in enumerate(news, 1):
@@ -320,16 +312,67 @@ def _tg(method: str, **kwargs) -> None:
     time.sleep(1)
 
 
-def send(cover: bytes, caption: str, messages: list[str]) -> None:
+def publish_banner(banner: bytes) -> str | None:
+    """Зберігає плашку в репозиторій (папка banners/) і повертає її публічну
+    адресу raw.githubusercontent.com. Працює лише в GitHub Actions і лише
+    для публічного репозиторію; інакше повертає None."""
+    repo = os.getenv("GITHUB_REPOSITORY")
+    branch = os.getenv("GITHUB_REF_NAME", "main")
+    if not repo:
+        return None
+    import subprocess
+    from pathlib import Path
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    try:
+        folder = Path("banners")
+        folder.mkdir(exist_ok=True)
+        for old in folder.glob("*.png"):  # зберігаємо лише свіжу плашку
+            old.unlink()
+        name = f"banner-{datetime.now(KYIV):%Y-%m-%d-%H%M}.png"
+        (folder / name).write_bytes(banner)
+        prefix = git("rev-parse", "--show-prefix")  # напр. "seo-digest-bot/"
+        git("config", "user.name", "github-actions[bot]")
+        git("config", "user.email", "github-actions[bot]@users.noreply.github.com")
+        git("add", "-A", str(folder))
+        git("commit", "-m", f"Banner {name}")
+        git("push")
+    except Exception as exc:
+        print(f"[warn] не вдалося зберегти плашку: {exc}", file=sys.stderr)
+        return None
+
+    url = f"https://raw.githubusercontent.com/{repo}/{branch}/{prefix}banners/{name}"
+    for _ in range(6):  # чекаємо, поки файл стане доступним
+        try:
+            if requests.head(url, timeout=15).status_code == 200:
+                return url
+        except Exception:
+            pass
+        time.sleep(5)
+    print("[warn] плашка недоступна публічно (репозиторій приватний?) — "
+          "надсилаю її окремим фото", file=sys.stderr)
+    return None
+
+
+def send(banner: bytes, messages: list[str]) -> None:
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
-    _tg("sendPhoto",
-        data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
-        files={"photo": ("cover.png", cover, "image/png")})
-    for text in messages:
-        _tg("sendMessage", json={
-            "chat_id": chat_id, "text": text, "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        })
+    url = publish_banner(banner)
+    for i, text in enumerate(messages):
+        payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+        if i == 0 and url:
+            # Плашка — превʼю картинки над текстом першого повідомлення
+            payload["link_preview_options"] = {
+                "url": url, "prefer_large_media": True, "show_above_text": True,
+            }
+        else:
+            if i == 0:  # запасний варіант: плашка окремим фото без підпису
+                _tg("sendPhoto", data={"chat_id": chat_id},
+                    files={"photo": ("banner.png", banner, "image/png")})
+            payload["link_preview_options"] = {"is_disabled": True}
+        _tg("sendMessage", json=payload)
 
 
 def should_run_now() -> bool:
@@ -350,13 +393,12 @@ def main() -> None:
         raise SystemExit("Не вдалося зібрати жодної статті")
     news = pick_with_claude(items) or pick_fallback(items)
     messages = build_messages(news)
-    caption = build_caption(len(news))
-    cover = make_cover(date_range(), len(news))
+    banner = make_banner(date_range(), len(news))
     if os.getenv("DRY_RUN") == "1":
-        open("cover-preview.png", "wb").write(cover)
-        print(caption, "\n\n---\n\n" + "\n\n---\n\n".join(messages))
+        open("banner-preview.png", "wb").write(banner)
+        print("\n\n---\n\n".join(messages))
         return
-    send(cover, caption, messages)
+    send(banner, messages)
     print(f"[ok] опубліковано {len(news)} новин")
 
 

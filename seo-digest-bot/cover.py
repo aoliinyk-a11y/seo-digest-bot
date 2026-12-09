@@ -52,6 +52,20 @@ def make_cover(date_range: str, count: int) -> bytes:
     return buf.getvalue()
 
 
+def make_banner(date_range: str, count: int) -> bytes:
+    """Плашка над новинами: без логотипа і слогана, лише заголовок і дати."""
+    bw, bh, pad = 1280, 360, 72
+    img = Image.new("RGB", (bw, bh), GREEN)
+    d = ImageDraw.Draw(img)
+    d.text((pad, 62), "Щотижневий дайджест", font=_font("Medium", 36), fill=LEMON)
+    d.text((pad, 108), "SEO-новини тижня", font=_font("ExtraBold", 110), fill=LIGHT)
+    d.text((pad, 250), f"{date_range}  ·  топ-{count}",
+           font=_font("Regular", 42), fill=LIGHT)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
 if __name__ == "__main__":
-    Path("cover-preview.png").write_bytes(make_cover("07.12 – 14.12.2026", 10))
-    print("cover-preview.png")
+    Path("banner-preview.png").write_bytes(make_banner("07.12 – 14.12.2026", 10))
+    print("banner-preview.png")
